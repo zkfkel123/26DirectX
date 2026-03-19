@@ -16,6 +16,7 @@
 
 // 1. 윈도우 메시지 처리 함수 (Window Procedure)
 // 사용자 입력(키보드, 마우스)이나 시스템 이벤트를 처리하는 핵심 콜백 함수임.
+// 콜백을 아무데나 두면 문제가 될 수있음, 윈도우 프리시저 등록할때 사용함, 현재는 흰화면이라 콜백은 하나면 됨
 LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 {
     switch (message)
@@ -64,11 +65,11 @@ int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLi
     ShowWindow(hWnd, nCmdShow);
     UpdateWindow(hWnd);
 
-    // --- (C) 메시지 루프 ---
+    // --- (C) 메시지 루프 --- 메시지큐
     // OS로부터 전달되는 메시지를 지속적으로 감시하고 처리함.
     // DirectX 연동 시에는 GetMessage 대신 PeekMessage를 사용하여 무한 루프를 돌림.
     MSG msg;
-    while (GetMessage(&msg, nullptr, 0, 0))
+    while (GetMessage(&msg, nullptr, 0, 0)) //메세지를 가져오는 부분(메시지 큐), while로 계속돌림(이벤트가 생길때까지 화면이 계속 돌아가도록)
     {
         TranslateMessage(&msg); // 키보드 입력 메시지 변환
         DispatchMessage(&msg);  // WndProc으로 메시지 전달

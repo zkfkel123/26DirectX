@@ -3,18 +3,19 @@
  * windows.h: 창 생성, 메시지 처리 등 Windows OS 기능을 쓰기 위한 필수 헤더
  */
 
+//윈도우랑 콘솔창을 같이 띄운 케이스
 #pragma comment(linker, "/entry:WinMainCRTStartup /subsystem:console")
 
 #include <windows.h>
 #include <d3d11.h>
-#include <d3dcompiler.h>
+#include <d3dcompiler.h> //쉐이더파일을 미리 받아서
 
  // 라이브러리 링크
 #pragma comment(lib, "d3d11.lib")
-#pragma comment(lib, "dxgi.lib")
+#pragma comment(lib, "dxgi.lib") //dxgi기준으로 dx드라이버가 만들어짐
 #pragma comment(lib, "d3dcompiler.lib")
 
-// 전역 변수 (간결한 예제를 위해 사용)
+// 전역 변수 (간결한 예제를 위해 사용), 다 포인터로 이루어짐(정보를 가지고있어야해서)
 ID3D11Device * g_pd3dDevice = nullptr;                  //모든 리소스의 생성을 담당하는 핵심 객체임. 하드웨어(GPU)와의 통로 역할을 하며, 실질적으로 메모리를 할당하는 기능을 가짐.
 ID3D11DeviceContext* g_pImmediateContext = nullptr;     //생성된 리소스를 사용하여 GPU에 그리기 명령(Rendering Commands)을 내리는 객체임. 파이프라인의 상태를 설정하고 실제로 "그려라(Draw)"라고 지시함.
 IDXGISwapChain* g_pSwapChain = nullptr;                 //그려진 그림을 모니터 화면으로 전달하고 관리하는 시스템임. 더블 버퍼링(Double Buffering) 기술의 실체라고 보면 됨.
@@ -26,9 +27,9 @@ struct Vertex {
     float r, g, b, a;
 };
 
-// HLSL 셰이더 (이전 예제와 동일)
+// HLSL 셰이더 (이전 예제와 동일) VS=버텍스셰이더, PS=픽셀셰이더
 const char* shaderSource = R"(
-struct VS_INPUT { float3 pos : POSITION; float4 col : COLOR; };
+struct VS_INPUT { float3 pos : POSITION; float4 col : COLOR; }; 
 struct PS_INPUT { float4 pos : SV_POSITION; float4 col : COLOR; };
 PS_INPUT VS(VS_INPUT input) {
     PS_INPUT output;
@@ -73,13 +74,14 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
     ShowWindow(hWnd, nCmdShow);
 
     // 3. DirectX 11 초기화 (Win32 HWND 연결)
+    //SWAP_Chain, 윈도우 창과 핸들(?)을 기준으로 생성
     DXGI_SWAP_CHAIN_DESC sd = {};
     sd.BufferCount = 1;
     sd.BufferDesc.Width = 800;
     sd.BufferDesc.Height = 600;
     sd.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
     sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-    sd.OutputWindow = hWnd; // 생성한 Win32 창 핸들 연결
+    sd.OutputWindow = hWnd; // 생성한 Win32 창 핸들 연결 -> 윈도우를 조작하는 핸들 포인터 느낌
     sd.SampleDesc.Count = 1;
     sd.Windowed = TRUE;
 
@@ -87,7 +89,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
         D3D11_SDK_VERSION, &sd, &g_pSwapChain, &g_pd3dDevice, nullptr, &g_pImmediateContext);
 
     // Render Target View 생성
-    ID3D11Texture2D* pBackBuffer = nullptr;
+    ID3D11Texture2D* pBackBuffer = nullptr; //2D이미지 생성, 버퍼 만들기
     g_pSwapChain->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&pBackBuffer);
     g_pd3dDevice->CreateRenderTargetView(pBackBuffer, nullptr, &g_pRenderTargetView);
     pBackBuffer->Release();
@@ -110,9 +112,9 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
     ID3D11InputLayout* pInputLayout;
     g_pd3dDevice->CreateInputLayout(layout, 2, vsBlob->GetBufferPointer(), vsBlob->GetBufferSize(), &pInputLayout);
 
-    // Vertex Buffer
+    // Vertex Buffer, 데이터를 넣기위해 버퍼 넣기(input layout)
     Vertex vertices[] = {
-        {  0.0f,  0.5f, 0.5f, 1.0f, 0.0f, 0.0f, 1.0f },
+        {  0.0f,  0.5f, 0.5f, 1.0f, 0.0f, 0.0f, 1.0f }, //맨앞의 숫자는 좌표(position), 나머지 6개는 Color(rgb), 
         {  0.5f, -0.5f, 0.5f, 0.0f, 1.0f, 0.0f, 1.0f },
         { -0.5f, -0.5f, 0.5f, 0.0f, 0.0f, 1.0f, 1.0f },
     };
@@ -126,7 +128,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
     // 게임은 메시지가 없어도 계속 그려야 하므로 PeekMessage를 사용하여 Non-blocking으로 처리함.
     MSG msg = { 0 };
     while (WM_QUIT != msg.message) {
-        if (PeekMessage(&msg, nullptr, 0, 0, PM_REMOVE)) {
+        if (PeekMessage(&msg, nullptr, 0, 0, PM_REMOVE)) { //입력오기전까지 쉬게 하고싶으면 PeekMessage를 Get으로 바꾸면 됨
             TranslateMessage(&msg);
             DispatchMessage(&msg);
         }
@@ -142,13 +144,13 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
             g_pImmediateContext->IASetInputLayout(pInputLayout);
             UINT stride = sizeof(Vertex), offset = 0;
             g_pImmediateContext->IASetVertexBuffers(0, 1, &pVBuffer, &stride, &offset);
-            g_pImmediateContext->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            g_pImmediateContext->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST); //트라이앵글 리스트 -> 앞의 3개씩 하나씩 묶어서 삼각형만듦 (1,2,3)을 하나로, (4,5,6)을 하나로. 
 
             g_pImmediateContext->VSSetShader(vShader, nullptr, 0);
             g_pImmediateContext->PSSetShader(pShader, nullptr, 0);
 
             g_pImmediateContext->Draw(3, 0);
-            g_pSwapChain->Present(0, 0);
+            g_pSwapChain->Present(0, 0); //백버퍼를 프론트 버퍼랑 스왑해서 보여준다.
         }
     }
 
