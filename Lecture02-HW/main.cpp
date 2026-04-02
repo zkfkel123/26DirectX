@@ -58,9 +58,11 @@ float4 PS(PS_INPUT input) : SV_Target {
     };
 
     // --- [5. 정석 게임 루프] ---
+    // processInput - OS로부터 쌓인 메세지를 모두 처리함
     void ProcessInput() {
     MSG msg = { 0 };
         // (1) 입력 단계: PeekMessage는 메시지가 없어도 바로 리턴함 (Non-blocking)
+        // while을 사용하여 큐에 쌓인 모든 메시지(키보드, 마우스 등)를 한 번에 처리함
         while (PeekMessage(&msg, nullptr, 0, 0, PM_REMOVE)) {
             TranslateMessage(&msg);
             DispatchMessage(&msg);
@@ -148,9 +150,14 @@ void Render() {
 
         // 3. RenderTargetView 렌더 타겟 설정 (도화지 준비)
         ID3D11Texture2D* pBackBuffer = nullptr;
-        g_pSwapChain->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&pBackBuffer);
-        g_pd3dDevice->CreateRenderTargetView(pBackBuffer, nullptr, &g_pRenderTargetView);
-        pBackBuffer->Release(); // 뷰를 생성했으므로 원본 텍스트는 바로 해제 (중요!)
+        g_pSwapChain->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&pBackBuffer); // 결과가 실패하면 오류메세지 경고 나옴
+        if (pBackBuffer != nullptr) { //경고 메세지를 줄이기 위해 if문 제어(예외처리)
+            g_pd3dDevice->CreateRenderTargetView(pBackBuffer, nullptr, &g_pRenderTargetView);
+            pBackBuffer->Release(); // 뷰를 생성했으므로 원본 텍스트는 바로 해제 (중요!)
+        }
+        else {
+            return 0;
+        }
 
         // 4. 셰이더 컴파일 및 생성
         ID3DBlob* vsBlob, * psBlob;
@@ -159,7 +166,7 @@ void Render() {
         g_pd3dDevice->CreateVertexShader(vsBlob->GetBufferPointer(), vsBlob->GetBufferSize(), nullptr, &vShader);
         g_pd3dDevice->CreatePixelShader(psBlob->GetBufferPointer(), psBlob->GetBufferSize(), nullptr, &pShader);
 
-        // 정점의 데이터 형식을 정의(IA 단계에 알려줌)
+        // 정점의 데이터 형식을 정의(IA 단계에 알려줌) 
         D3D11_INPUT_ELEMENT_DESC layout[] = {
             { "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0 },
             { "COLOR", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 12, D3D11_INPUT_PER_VERTEX_DATA, 0 },
@@ -187,7 +194,7 @@ void Render() {
             Render();
         }
     // --- [6. 자원 해제 (Release)] ---
-    // 생성(Create)한 모든 객체는 프로그램 종료 전 반드시 Release 해야 함.
+    // 생성(Create)한 모든 객체는 프로그램 종료 전 반드시 Release 해야 함. (중요함)
     // 생성의 역순으로 해제하는 것이 관례임.
         if (pVBuffer) pVBuffer->Release();
         if (pInputLayout) pInputLayout->Release();

@@ -33,7 +33,7 @@
 
 /*
 ================================================================================
- [std::chrono 기반 Variable Delta Time 게임 루프]
+ [기술 세미나 : std::chrono 기반 Variable Delta Time 게임 루프]
 ================================================================================
  1. std::chrono 사용 이유
     - Win32의 QPC보다 이식성이 좋고, C++ 표준이며, 타입 안정성이 뛰어남.
@@ -67,6 +67,7 @@ typedef struct {
 
 // --- [게임 엔진 핵심 단계] ---
 
+// 입력을 스냅샷 찍는 단계 (Input)
 void ProcessInput(InputContext* context) {
     context->isUp = (GetAsyncKeyState('W') & 0x8000);
     context->isDown = (GetAsyncKeyState('S') & 0x8000);
@@ -75,20 +76,26 @@ void ProcessInput(InputContext* context) {
     context->isExit = (GetAsyncKeyState(VK_ESCAPE) & 0x8000);
 }
 
+// 세상을 변화시키는단계 (update) - DeltaTime 필수!
 void Update(GameObject* player, const InputContext* context, float dt) {
+    // 실전 가이드 1,2 적용, 초당 이동거리 보장하기 위해 모든 이동로직에 dt를 곱함
     if (context->isUp)    player->y -= player->speed * dt;
     if (context->isDown)  player->y += player->speed * dt;
     if (context->isLeft)  player->x -= player->speed * dt;
     if (context->isRight) player->x += player->speed * dt;
 }
 
+
+//화면 그리는 단계 (Render) - DeltaTime 없음
 void Render(const GameObject* player, float fps) {
+    // 실전 가이드 5 적용, Render는 Update에서 계산된 player의 좌표를 '그리기'만 함
     system("cls");
     printf("=== Explicit Type Engine ===\n");
     printf("FPS : %.2f | DT : %.4fs\n", fps, 1.0f / fps);
     printf("Player: (%.1f, %.1f)\n", player->x, player->y);
     printf("============================\n");
 
+    // 좌표 시각화(간이)
     int py = (int)(player->y / 10.0f);
     int px = (int)(player->x / 5.0f);
     for (int i = 0; i < py; i++) printf("\n");
