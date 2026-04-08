@@ -205,6 +205,7 @@ public:
                 if (gameWorld[i]->components[j]->isStarted == false)
                 {
                     gameWorld[i]->components[j]->Start();
+                    //start 되는순간 객체 초기화, 아래 strat가 true가 되면서 더 작동안하게끔
                     gameWorld[i]->components[j]->isStarted = true;
                 }
             }
@@ -291,6 +292,8 @@ int main()
 
     //게임루프 실행
     gLoop.Run();
+
+    //메모리 해제는 필수적으로 하기
 
     return 0;
 }

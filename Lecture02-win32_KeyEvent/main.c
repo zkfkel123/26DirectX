@@ -32,7 +32,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
         if (wParam == VK_RIGHT || wParam == 'D') printf("  >> 로직: 이런식으로 오른쪽 이동에 대한 키 조작 가능!\n");
         if (wParam == 'Q') {
             printf("  >> 로직: Q 입력 감지, 프로그램 종료 요청!\n");
-            PostQuitMessage(0); // 메시지 큐에 WM_QUIT을 넣음
+            PostQuitMessage(0); // 메시지 큐에 WM_QUIT을 넣음, 종료한다고 보내는것
         }
         break;
 
@@ -64,7 +64,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
         // 사용자가 'X' 버튼을 눌러 창을 닫으려 할 때 호출됨.
         printf("[SYSTEM] 윈도우 파괴 메시지 수신. 루프를 탈출합니다.\n");
         PostQuitMessage(0);
-        break;
+        break; //여기서 탈출해서 프로그램 종료
 
     default:
         // 우리가 관심 없는 메시지(창 크기 조절, 포커스 변경 등)는 OS가 기본값으로 처리함.
@@ -76,6 +76,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 /*
  * [WinMain - 프로그램의 심장부]
  */
+// hinstance - 윈도우 프로세스에 대한 인스턴스, prev - 이전에 접근
 int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow)
 {
     // (A) 윈도우 클래스 등록: 창의 '설계도'를 OS에 등록함.
@@ -90,6 +91,7 @@ int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLi
     RegisterClassExW(&wcex);
 
     // (B) 윈도우 생성: 설계도를 바탕으로 실제 '객체(창)'를 메모리에 만듦.
+    // hwnd는 중요함 = window handle, gpu가 직접 그릴 수 있는 권한을 받아옴, window 여러 개로 소통도 가능하기 때문에 구별이 필요
     HWND hWnd = CreateWindowW(L"MyLectureClass", L"Input Study Window", WS_OVERLAPPEDWINDOW,
         CW_USEDEFAULT, CW_USEDEFAULT, 800, 600, NULL, NULL, hInstance, NULL);
 

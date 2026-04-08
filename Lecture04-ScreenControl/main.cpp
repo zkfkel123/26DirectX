@@ -157,6 +157,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
                 g_pSwapChain->SetFullscreenState(g_Config.IsFullscreen, nullptr);
             }
             if (GetAsyncKeyState('1') & 0x0001) { g_Config.Width = 800; g_Config.Height = 600; g_Config.NeedsResize = true; }
+            //비율 바꿔보기
             if (GetAsyncKeyState('2') & 0x0001) { g_Config.Width = 1280; g_Config.Height = 720; g_Config.NeedsResize = true; }
 
             // [해상도 변경 적용]
@@ -179,6 +180,8 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
             g_pImmediateContext->PSSetShader(g_pPixelShader, nullptr, 0);
             g_pImmediateContext->Draw(3, 0);
 
+            /* Vsync = 1은 present라는 공간에 들어감. 화면의 스왑하는 순간에 모니터 주사율이 60이라고 하면 1이니까 그거에 맞춰서 작동하는것. 
+            근데 Vsync 숫자가 2면, 두 프레임까지 그린다(30프레임까지 떨구겠다는 뜻)*/
             g_pSwapChain->Present(g_Config.VSync, 0); // V-Sync 활성화
         }
     }
