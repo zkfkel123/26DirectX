@@ -18,10 +18,10 @@
  // --- [전역 객체 관리] ---
  // DirectX 객체들은 GPU 메모리를 직접 사용함. 
  // 사용 후 'Release()'를 호출하지 않으면 프로그램 종료 후에도 메모리가 점유될 수 있음(메모리 누수).
-ID3D11Device* g_pd3dDevice = nullptr;          // 리소스 생성자 (공장)
-ID3D11DeviceContext* g_pImmediateContext = nullptr;   // 그리기 명령 수행 (일꾼)
+ID3D11Device* g_pd3dDevice = nullptr;          // 리소스 생성자 (공장), stream
+ID3D11DeviceContext* g_pImmediateContext = nullptr;   // 커맨드 리스트를 가지고있음, 그리기 명령 수행 (일꾼)
 IDXGISwapChain* g_pSwapChain = nullptr;          // 화면 전환 (더블 버퍼링)
-ID3D11RenderTargetView* g_pRenderTargetView = nullptr;   // 그림을 그릴 도화지(View)
+ID3D11RenderTargetView* g_pRenderTargetView = nullptr;   // 그림을 그릴 도화지(View), 백버퍼에 접근할 때 쓰임
 
 struct Vertex {
     float x, y, z;
@@ -65,6 +65,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
     ShowWindow(hWnd, nCmdShow);
 
     // 2. DX11 디바이스 및 스왑 체인 초기화
+    // 메모리에 미리그려두고, 한번에 바꾸기 위해 스왑체인이 필요함(그리는 과정을 숨기고 완성본만 보여주기 위함)
     DXGI_SWAP_CHAIN_DESC sd = {};
     sd.BufferCount = 1;
     sd.BufferDesc.Width = 800; sd.BufferDesc.Height = 600;
@@ -158,8 +159,8 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 
             // 최종 그리기
             // Draw(이번 호출에서 그릴 정점(Vertex)의 개수 , 정점 버퍼의 어느 인덱스부터 읽기 시작할 것인가)
+            //context는 명령, draw로 받고 그리게됨, 3은 정점 갯수(몇개의 버택스를 그릴건지)
             g_pImmediateContext->Draw(3, 0);
-
             // 화면 교체 (프론트 버퍼와 백 버퍼 스왑)
             /* Present(a,b)
             * 첫 번째 인자 (a): SyncInterval (V-Sync 설정)

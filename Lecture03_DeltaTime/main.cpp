@@ -31,7 +31,7 @@
 */
 
 #include <iostream>
-#include <chrono> // C++ 표준 시간 라이브러리
+#include <chrono> // C++ 표준 시간 라이브러리, 현재 시간을 불러옴
 #include <thread>
 
 /*

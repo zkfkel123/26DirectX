@@ -24,9 +24,11 @@ A. 게임 엔진 구조 (Game Engine Architecture)
 B. 과제물 기능 구현 (Functional Requirements)
 	- 삼각형 GameObject 생성:
 		- 서로 다른 색상을 가진 두 개의 삼각형을 생성하고, 각각 독립적인 GameObject 인스턴스로 관리하십시오.
+		- - 게임루프 클래스 만들고, 게임월드, 게임오브젝트 만들어서 제작하기, render을 각각 해서 
 	- 개별 조작 시스템:
 		- 삼각형 1 (Player 1): 방향키(상, 하, 좌, 우)를 이용하여 이동합니다.
 		- 삼각형 2 (Player 2): W, A, S, D 키를 이용하여 상하좌우로 이동합니다.
 	- 시스템 제어 기능:
 		- ESC 키: 프로그램 즉시 종료 및 관련 메모리 해제.
 		- F 키: 창 모드(Windowed)와 전체 화면(Full Screen) 모드를 전환(Toggle)하는 기능을 구현하십시오.
+		

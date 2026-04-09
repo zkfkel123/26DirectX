@@ -1,4 +1,25 @@
-/*
+/* 교수님 작성 주석
+- [실습 주제 : GetAsyncKeyState를 이용한 실시간 키 폴링]
+- 1. 0x8000(이진수 : 1000 0000 0000 0000)
+- GetAsyncKeyState의 리턴값 중 '현재 키가 눌림'을 나타내는 상태 비트임
+- & 연산을 통해 이 비트가 켜져있는지 확인하면 실시간 입력감지가 가능함.
+- 2. 왜 0x8001이나 1이 아닌 0x8000인가?
+- 하위 비트는 시스템마다 동작이 달라 신뢰할 수 없음
+- 게임 엔진의 표준은 항상 0x8000(최상위비트)를 체크하는 것임
+
+- [os 입출력(i/o) 모델 심화학습]
+- 1. Shnchronous Blocking I/O (가장 고전적방식)
+- 데이터가 올 때까지 스레드가 잠들고(sleep), 데이터가 오면 깨어나서 읽음
+- 게임 엔진에서는 화면이 멈추므로 사용 금지
+
+- 2. Synchronous Non-blokcing I/O (현 주차 실습 방식: Polling)
+- 데이터가 없어도 즉시 리턴, 대신 내가 직접 계속 물어봐야함 (Polling)
+- GetAsyncKeyState()가 이 방식임. "지금 상태 어때?" -> 안눌림(즉시리턴)
+
+- 3. Asynchronous Non-blocking I/O (가장 진보된 방식)
+- OS에게 "키 눌리면 나한테 알려줘(callback)"라고 던져두고 내 할 일 함.
+- 유저 모드와 커널 모드 사이의 오버헤드가 가장적음
+
  * ==============================================================================
  * [윈도우 입력 시스템과 OS I/O 모델]
  * ==============================================================================
@@ -37,10 +58,10 @@ int main() {
     int isRunning = 1;
 
     // --- [Real-time Game Loop] ---
-    while (isRunning) {
+    while (isRunning) { 
         // 1. [Non-blocking Polling]
         // 메시지 큐를 기다리지 않고 OS 커널의 입력 버퍼 상태를 직접 읽음.
-        short escState = GetAsyncKeyState(VK_ESCAPE);
+        short escState = GetAsyncKeyState(VK_ESCAPE); //Esc 키가 눌렸는지 폴링(탈출조건)
         if (escState & 0x8000) isRunning = 0;
 
         // 2. [Async Input Processing]
