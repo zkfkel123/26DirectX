@@ -36,7 +36,7 @@
 
 /*
 ================================================================================
- [그래픽스 파이프라인(Graphics Pipeline) 전체 공정 도식]
+ [그래픽스 파이프라인(Graphics Pipeline) 전체 공정 도식] -> 컴퓨터그래픽스
 ================================================================================
 
 [ CPU (C++ Code) ] --- (데이터 전송: Vertex Buffer, Constant Buffer) ---+
@@ -83,6 +83,10 @@
 ================================================================================
 */
 
+//추가적 목표: 삼각형을 회전시키는데, 버퍼를 그대로 두고, 최소한의 이동시킬 좌표 두개만 입력을해서 이동.
+//- 현재 셰이더 코드만 가지고선 값 누적이 안돼서 반영이안됨. 회전 시킬때는 회전 행렬을 사용해서 움직이는걸로
+
+
 
 #pragma comment(linker, "/entry:WinMainCRTStartup /subsystem:console")
 #include <windows.h>
@@ -90,12 +94,10 @@
 #include <d3dcompiler.h>
 #include <iostream>
 #include <DirectXMath.h>
-
-
-
 #pragma comment(lib, "d3d11.lib")
 #pragma comment(lib, "dxgi.lib")
 #pragma comment(lib, "d3dcompiler.lib")
+using namespace DirectX;
 
 // [비디오 설정 관리 구조체]
 struct VideoConfig {
@@ -120,6 +122,12 @@ struct Vertex {
     float x, y, z;
     float r, g, b, a;
 };
+ 
+struct ConstantBuffer { // 상수 버퍼 구조체 정의 
+    XMMATRIX rotation;
+    XMFLOAT4 lerpColor;  // 16바이트
+};
+ID3D11Buffer* g_pConstantBuffer = nullptr;
 
 // --- [해상도 및 리소스 재구성 함수] ---
 void RebuildVideoResources(HWND hWnd) {
@@ -229,7 +237,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 
             - [HLSL 코드]
               float3 pos : POSITION;
-                           ▲ 이 꼬리표가 '키(Key)'임.
+                           ▲ 이 꼬리표가 '키(Key)'임. (중요)
 
             - 두 키가 일치해야만 비로소 메모리상의 데이터가 `pos` 변수로 흘러 들어감.
 
@@ -286,6 +294,14 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
         // [1. 입력 데이터 구조체]
         // CPU(C++ 코드)에서 보낸 정점 데이터가 처음으로 도착하는 입구임.
         // C++의 Vertex 구조체와 데이터 순서, 형식이 반드시 일치해야 함.
+//호모지니어스 좌표계, 유니티-> UI에서 사용됨
+
+        cbuffer TransformBuffer : register(b0)
+    {
+        matrix rotationMatrix; 
+        float4 lerpColor; // [추가] CPU에서 보내줄 색상 변수
+    };
+
         struct VS_INPUT
         {
             float3 pos : POSITION; // 위치 정보 (x, y, z) : 꼬리표 POSITION
@@ -296,7 +312,8 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
         // Vertex Shader가 계산을 마치고 Pixel Shader에게 넘겨줄 구조체임.
         struct PS_INPUT
         {
-            // SV_POSITION: System Value의 약자. 
+            // SV_POSITION: System Value의 약자. ->알아야함, 동차좌표계(중요)
+            // 셰이더 코드만 있는 경우엔 참고로 프레임마다 누적하는 변수가 없어서, 삼각형을 돌릴수는없음
             // GPU가 "아, 이게 최종적으로 화면 어디에 찍힐 좌표구나!"라고 인식하게 함. (필수)
             float4 pos : SV_POSITION; 
             float4 col : COLOR;        // 색상은 그대로 전달함.
@@ -311,14 +328,20 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
         {
             PS_INPUT output;
 
+            //1. 입력을 float4로 확장 (x,y,z,1)
+            float4 position = float4(input.pos,1.0f);
+
             // 3D 좌표(float3)를 4D 좌표(float4)로 확장함.
             // 마지막 1.0f(w값)는 행렬 연산과 투영을 위해 필요함.
-            output.pos = float4(input.pos, 1.0f);
+            // 회전 시 색상값도 반영
+            // 1. 위치 계산 (행렬 곱셈)
+            output.pos = mul(float4(input.pos, 1.0f), rotationMatrix);
 
-            // 색상은 딱히 계산할 게 없으므로 들어온 대로 통과시킴 (Pass-through)
-            output.col = input.col;
+            // 2. 색상 계산 (기존 정점 색상 + CPU에서 보낸 lerpColor)
+            output.col = input.col + lerpColor; 
 
             return output;
+     
         }
 
         // -----------------------------------------------------------------------------
@@ -326,14 +349,17 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
         // - 역할: 화면에 찍힐 점 하나하나의 '최종 색상'을 결정함.
         // - 특징: 삼각형 내부를 채우는 수만 개의 픽셀 수만큼 실행됨 (가장 연산량이 많음).
         // -----------------------------------------------------------------------------
-        // SV_Target: 이 함수가 리턴하는 값이 '현재 렌더 타겟(도화지)'에 그려질 색상임을 뜻함.
+        // SV_Target: 이 함수가 리턴하는 값이 '현재 렌더 타겟(도화지)'에 그려질 색상임을 뜻함. 
+        //백버퍼에 그릴 자료형을 생각하면된다.
         float4 PS_Main(PS_INPUT input) : SV_Target
         {
             // 정점 셰이더에서 넘겨받은 색상을 그대로 반환함.
             // (만약 여기서 return float4(1, 0, 0, 1); 이라고 쓰면 모든 삼각형이 빨갛게 나옴)
             return input.col;
         }
+
     )";
+
     ID3DBlob* vsBlob, * psBlob;
     D3DCompile(shaderSource, strlen(shaderSource), nullptr, nullptr, nullptr, "VS_Main", "vs_4_0", 0, 0, &vsBlob, nullptr);
     D3DCompile(shaderSource, strlen(shaderSource), nullptr, nullptr, nullptr, "PS_Main", "ps_4_0", 0, 0, &psBlob, nullptr);
@@ -341,21 +367,32 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
     g_pd3dDevice->CreatePixelShader(psBlob->GetBufferPointer(), psBlob->GetBufferSize(), nullptr, &g_pPixelShader);
 
     D3D11_INPUT_ELEMENT_DESC layout[] = {
-        { "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0 },
+        { "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0 }, //position -> semantic은 layout에서 사용됨
         { "COLOR", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 12, D3D11_INPUT_PER_VERTEX_DATA, 0 },
     };
     g_pd3dDevice->CreateInputLayout(layout, 2, vsBlob->GetBufferPointer(), vsBlob->GetBufferSize(), &g_pInputLayout);
     vsBlob->Release(); psBlob->Release();
 
-    // 5. 삼각형 버퍼 생성
+    // 5. 삼각형 버퍼 생성 (검정색으로 생성)
     Vertex vertices[] = {
-        {  0.0f,  0.5f, 0.5f, 1.0f, 0.0f, 0.0f, 1.0f },
-        {  0.5f, -0.5f, 0.5f, 0.0f, 1.0f, 0.0f, 1.0f },
-        { -0.5f, -0.5f, 0.5f, 0.0f, 0.0f, 1.0f, 1.0f },
+        {  0.0f,  0.5f, 0.5f, 0.0f, 0.0f, 0.0f, 1.0f },
+        {  0.5f, -0.5f, 0.5f, 0.0f, 0.0f, 0.0f, 1.0f },
+        { -0.5f, -0.5f, 0.5f, 0.0f, 0.0f, 0.0f, 1.0f },
     };
     D3D11_BUFFER_DESC bd = { sizeof(vertices), D3D11_USAGE_DEFAULT, D3D11_BIND_VERTEX_BUFFER, 0, 0, 0 };
     D3D11_SUBRESOURCE_DATA initData = { vertices, 0, 0 };
     g_pd3dDevice->CreateBuffer(&bd, &initData, &g_pVertexBuffer);
+
+ 
+    // [추가] 6. 상수 버퍼 생성 (회전 행렬 전달용)
+    ConstantBuffer cbData; // 구조체 선언
+    D3D11_BUFFER_DESC cbd = {};
+    cbd.Usage = D3D11_USAGE_DYNAMIC;        // 매 프레임 CPU가 값을 써야 하므로 Dynamic
+    cbd.ByteWidth = sizeof(ConstantBuffer); // 16바이트의 배수여야 함 (XMMATRIX는 OK)
+    cbd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+    cbd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE; // CPU에서 접근 가능하게 설정
+
+    g_pd3dDevice->CreateBuffer(&cbd, nullptr, &g_pConstantBuffer);
 
     // --- [게임 루프] ---
     MSG msg = { 0 };
@@ -391,8 +428,34 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
             g_pImmediateContext->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
             g_pImmediateContext->VSSetShader(g_pVertexShader, nullptr, 0);
             g_pImmediateContext->PSSetShader(g_pPixelShader, nullptr, 0);
-            g_pImmediateContext->Draw(3, 0);
 
+
+            // 1. 시간 흐름에 따른 회전 행렬 계산 (매 프레임 각도 증가)
+            // + 시간이 지날수록 vertics 컬러 값 바꾸는거 
+
+            static float rotationAngle = 0.0f;
+            rotationAngle += 0.005f; // 회전 속도
+            XMMATRIX matRotate = XMMatrixRotationZ(rotationAngle);
+
+            // 2. 색상 농도 계산 (0.0 ~ 1.0 사이로 변환)
+            // sin 함수를 사용하여 0.0(검정) -> 1.0(흰색) -> 0.0(검정) 반복
+            float colorFactor = (sinf(rotationAngle) + 1.0f) * 0.5f;
+
+            ConstantBuffer cb;
+            cb.rotation = XMMatrixTranspose(matRotate); // HLSL은 열우선 행렬을 쓰므로 전치(Transpose) 권장
+            cb.lerpColor = XMFLOAT4(colorFactor, colorFactor, colorFactor, 1.0f); // R,G,B 모두 동일하게 적용하면 회색조
+            
+            // 2. GPU 메모리(상수 버퍼)에 행렬 데이터 쓰기
+            D3D11_MAPPED_SUBRESOURCE mappedResource;
+            g_pImmediateContext->Map(g_pConstantBuffer, 0, D3D11_MAP_WRITE_DISCARD, 0, &mappedResource);
+            memcpy(mappedResource.pData, &cb, sizeof(ConstantBuffer));
+            g_pImmediateContext->Unmap(g_pConstantBuffer, 0);
+
+            // 3. 셰이더의 0번 슬롯(b0)에 이 버퍼를 
+
+            g_pImmediateContext->VSSetConstantBuffers(0, 1, &g_pConstantBuffer);
+
+            g_pImmediateContext->Draw(3, 0);
             g_pSwapChain->Present(g_Config.VSync, 0); // V-Sync 활성화
         }
     }

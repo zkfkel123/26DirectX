@@ -32,12 +32,12 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
         if (wParam == VK_RIGHT || wParam == 'D') printf("  >> 로직: 이런식으로 오른쪽 이동에 대한 키 조작 가능!\n");
         if (wParam == 'Q') {
             printf("  >> 로직: Q 입력 감지, 프로그램 종료 요청!\n");
-            PostQuitMessage(0); // 메시지 큐에 WM_QUIT을 넣음
+            PostQuitMessage(0); // 메시지 큐에 WM_QUIT을 넣음, 종료한다고 보내는것
+
         }
         break;
 
-    case WM_KEYUP:
-        // 키보드에서 손을 떼는 순간 발생하는 메시지
+    case WM_KEYUP:  // 키보드에서 손을 떼는 순간 발생하는 메시지
         printf("[EVENT] Key Released: %c\n", (char)wParam);
         break;
 
@@ -61,10 +61,8 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 
         // --- [시스템 메시지 처리] ---
     case WM_DESTROY:
-        // 사용자가 'X' 버튼을 눌러 창을 닫으려 할 때 호출됨.
-        printf("[SYSTEM] 윈도우 파괴 메시지 수신. 루프를 탈출합니다.\n");
         PostQuitMessage(0);
-        break;
+        break; //여기서 탈출해서 프로그램 종료
 
     default:
         // 우리가 관심 없는 메시지(창 크기 조절, 포커스 변경 등)는 OS가 기본값으로 처리함.
@@ -76,31 +74,30 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 /*
  * [WinMain - 프로그램의 심장부]
  */
+// hinstance - 윈도우 프로세스에 대한 인스턴스, prev - 이전에 접근
 int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow)
 {
-    // (A) 윈도우 클래스 등록: 창의 '설계도'를 OS에 등록함.
     WNDCLASSEXW wcex = { sizeof(WNDCLASSEX) };
     wcex.style = CS_HREDRAW | CS_VREDRAW;
-    wcex.lpfnWndProc = WndProc; // 위에서 정의한 메시지 처리 함수를 연결 (핵심!)
+    wcex.lpfnWndProc = WndProc;
     wcex.hInstance = hInstance;
     wcex.hCursor = LoadCursor(NULL, IDC_ARROW);
     wcex.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
     wcex.lpszClassName = L"MyLectureClass";
 
     RegisterClassExW(&wcex);
-
     // (B) 윈도우 생성: 설계도를 바탕으로 실제 '객체(창)'를 메모리에 만듦.
+    // hwnd는 중요함 = window handle, gpu가 직접 그릴 수 있는 권한을 받아옴, window 여러 개로 소통도 가능하기 때문에 구별이 필요
+    //hwnd는 여러개 윈도우 가져와도 그릴수있도록 구별하는 식별번호 그릴수있는 권한 가져옴
     HWND hWnd = CreateWindowW(L"MyLectureClass", L"Input Study Window", WS_OVERLAPPEDWINDOW,
         CW_USEDEFAULT, CW_USEDEFAULT, 800, 600, NULL, NULL, hInstance, NULL);
 
     if (!hWnd) return FALSE;
 
-    ShowWindow(hWnd, nCmdShow);
+    showWindow(hWnd, nCmdShow);
     UpdateWindow(hWnd);
 
-    printf("=== Win32 Message System 감시 시작 ===\n");
-    printf("창 위에서 키보드나 마우스를 조작해보자.\n\n");
-
+    printf("창위에서 키보드 & 마우스 조작 시작");
     /*
      * [메시지 루프 (The Message Loop)]
      * 1. GetMessage: OS의 메시지 큐에서 메시지가 올 때까지 '무한 대기'함.
@@ -111,7 +108,7 @@ int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLi
      * 실시간 게임 루프를 만들 때는 나중에 PeekMessage로 교체하게 됨.
      */
     MSG msg;
-    while (GetMessage(&msg, NULL, 0, 0))
+    while (GetMessage(&msg, NULL, 0, 0)) //<-> PeekMsg
     {
         TranslateMessage(&msg);
         DispatchMessage(&msg);

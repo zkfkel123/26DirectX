@@ -14,7 +14,7 @@ using namespace DirectX;
 struct ConstantData {
     XMFLOAT2 offset;
     float rotation; 
-    
+    float padding;
 };
 
 struct VideoConfig {
@@ -110,7 +110,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
         {
             float2 g_Offset;
             float g_Rotation;
-            //float g_Padding;
+            float g_Padding;
         };
 
         struct VS_INPUT 
@@ -205,7 +205,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
             float clearColor[] = { 0.1f, 0.2f, 0.3f, 1.0f };
             g_pImmediateContext->ClearRenderTargetView(g_pRenderTargetView, clearColor);
 
-            ConstantData cbData = { g_CurOffset, g_CurRotation };
+            ConstantData cbData = { g_CurOffset, g_CurRotation }; //128에 맞추어 추가해줘야함
             g_pImmediateContext->UpdateSubresource(g_pConstantBuffer, 0, nullptr, &cbData, 0, 0);
             g_pImmediateContext->VSSetConstantBuffers(0, 1, &g_pConstantBuffer);
 

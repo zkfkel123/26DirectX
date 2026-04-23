@@ -67,30 +67,16 @@ void MoveCursor(int x, int y)
 class Component 
 {
 public:
-    class GameObject* pOwner = nullptr; // 이 기능이 누구의 것인지 저장
-    bool isStarted = 0;           // Start()가 실행되었는지 체크
-
-    /*
-     * 1. 순수 가상 함수 (Pure Virtual Function): = 0
-     * - "이 기능은 자식 클래스에서 반드시! 무조건! 구현해야 함"을 의미함.
-     * - 이유: 초기화(Start)나 로직(Update)은 컴포넌트마다 필수적인 동작이므로,
-     *         설계자가 실수로 구현을 빼먹는 것을 컴파일 단계에서 방지하기 위함.
-     * - 특징: 이 함수가 하나라도 구현 안 되면 객체 생성이 불가능함.
-     */
-    virtual void Start() = 0;              // 초기화
-    virtual void Update(float dt) = 0;     // 로직 (필수)
-
-    /*
-     * 2. 일반 가상 함수 (Virtual Function): {}
-     * - "기본 동작은 비어있으니, 필요하면 재정의(Override)해서 쓰라"는 의미임.
-     * - 이유: 모든 컴포넌트가 입력을 받거나(Input) 화면에 그릴(Render) 필요는 없음.
-     * (예: 점수 계산 컴포넌트는 화면에 그릴 필요가 없을 수 있음)
-     * - 특징: 구현하지 않아도 컴파일 에러가 나지 않으며, 호출 시 아무 일도 일어나지 않음.
-     */
-    virtual void Input() {}                // 입력 (선택사항)
-    virtual void Render() {}               // 그리기 (선택사항)
-
-    // 가상 소멸자: 부모 포인터로 자식 객체를 삭제할 때, 자식의 소멸자까지 안전하게 호출하기 위함.
+    // components에 구성되어야하는거 : gameobject 누구건지
+    class GameObject* pOwner = nullptr;
+    // start 실행되었는지, start 초기화
+    bool isStarted = 0;
+    // input, update, render, component 소멸자(제거) -> 반드시 순수가상함수로 구현
+    virtual void Start() = 0;
+    virtual void Input() {}
+    virtual void Update(float dt) = 0;
+    virtual void Render() {}
+    
     virtual ~Component() {}
 };
 
@@ -108,10 +94,8 @@ public:
 
     // 객체가 죽을 때 담고 있던 컴포넌트들도 메모리에서 해제함
     ~GameObject() {
-        for (int i = 0; i < (int)components.size(); i++) 
-        {
+        for (int i = 0; i < (int)components.size(); i++)
             delete components[i];
-        }
     }
 
     // 새로운 기능을 추가하는 함수
@@ -148,27 +132,29 @@ public:
     {
         if (playerType == 0)
         {
-            moveUp = (GetAsyncKeyState('W') & 0x8000);
+            moveUp = (GetAsyncKeyState('W') & 0x8000); //1회성아닌, 이전과 비교해서 현재 눌렸는지 확인 (MSB 최상단 비트)
             moveDown = (GetAsyncKeyState('S') & 0x8000);
             moveLeft = (GetAsyncKeyState('A') & 0x8000);
             moveRight = (GetAsyncKeyState('D') & 0x8000);
         }
-        if (playerType == 1)
+        if (playerType == 1) //getasyncKeyState, VK_ 및 비트값 사용해서 움직임 설정
         {
             moveUp = (GetAsyncKeyState(VK_UP) & 0x8000);
-            moveDown = (GetAsyncKeyState(VK_DOWN) & 0x8000);
-            moveLeft = (GetAsyncKeyState(VK_LEFT) & 0x8000);
-            moveRight = (GetAsyncKeyState(VK_RIGHT) & 0x8000);
+           moveDown = (GetAsyncKeyState(VK_DOWN) & 0x8000);
+           moveLeft = (GetAsyncKeyState(VK_LEFT) & 0x8000);
+           moveRight = (GetAsyncKeyState(VK_RIGHT) & 0x8000);
         }
     }
 
     // [업데이트 단계] 체크된 키 상태로 좌표만 계산함
     void Update(float dt) override 
     {
-        if (moveUp)    y -= speed * dt;
-        if (moveDown)  y += speed * dt;
-        if (moveLeft)  x -= speed * dt;
+        //위에서 받은 좌표대로 받아서 움직임 deltatime사용해서 움직이기.
+        if (moveUp) y -= speed * dt;
+        if (moveDown) y += speed * dt;
+        if (moveLeft) x -= speed * dt;
         if (moveRight) x += speed * dt;
+        
     }
 
     // [렌더링 단계] 계산된 좌표를 화면에 그림
@@ -234,24 +220,19 @@ public:
     //초기화
     void Initialize()
     {
-        //초기화시 동작준비됨
+        // 초기화시 동작 준비 & 시간 측정 준비
         isRunning = true;
-
         gameWorld.clear();
 
-        // 시간 측정 준비
         prevTime = std::chrono::high_resolution_clock::now();
         deltaTime = 0.0f;
-
-        
     }    
 
     void Input()
     {
         // esc 누르면 종료
-        if (GetAsyncKeyState(VK_ESCAPE) & 0x8000) isRunning = false;
-
-        // B. 입력 단계 (Input Phase)
+        if (GetAsyncKeyState(VK_ESCAPE) * 0x8000) isRunning = false;
+        // B. 입력 단계 (Input Phase) 게임월드 - > 컴포넌트 -> 인풋에 넣기
         for (int i = 0; i < (int)gameWorld.size(); i++)
         {
             for (int j = 0; j < (int)gameWorld[i]->components.size(); j++)
@@ -269,32 +250,28 @@ public:
             for (int j = 0; j < (int)gameWorld[i]->components.size(); j++)
             {
                 // Start()가 호출된 적 없다면 여기서 호출 (유니티 방식)
-                if (gameWorld[i]->components[j]->isStarted == false)
-                {
+                if (gameWorld[i]->components[j]->isStarted == false) {
                     gameWorld[i]->components[j]->Start();
+                    //start 되는순간 객체 초기화, 아래 strat가 true가 되면서 더 작동안하게끔
                     gameWorld[i]->components[j]->isStarted = true;
                 }
             }
         }
 
-        // D. 업데이트 단계 (Update Phase)
-        for (int i = 0; i < (int)gameWorld.size(); i++)
-        {
-            for (int j = 0; j < (int)gameWorld[i]->components.size(); j++)
-            {
-                gameWorld[i]->components[j]->Update(deltaTime);
+        // D. 업데이트 단계 (Update Phase) 게임월드->컴포넌트->업데이트
+        for (int i = 0; i < (int)gameWorld.size(); i++) {
+            for (int j = 0; j < (int)gameWorld[i]->components.size(); j++) {
+                gameWorld[i]->components[i]->Update(deltaTime);
             }
-        }
+       }
     }
 
     void Render()
     {
-        // E. 렌더링 단계 (Render Phase)
+        // E. 렌더링 단계 (Render Phase) 게임월드->컴포넌트->렌더
         system("cls");
-        for (int i = 0; i < (int)gameWorld.size(); i++)
-        {
-            for (int j = 0; j < (int)gameWorld[i]->components.size(); j++)
-            {
+        for (int i =0; i< (int)gameWorld.size(); i++){
+            for(int j=0; j<(int)gameWorld[i]->components.size(); j++){
                 gameWorld[i]->components[j]->Render();
             }
         }
@@ -342,9 +319,9 @@ int main()
 {
     //게임루프
     GameLoop gLoop;
-    gLoop.Initialize();
+    gLoop.Initialize(); // 초기화
 
-    // 시스템 정보 객체 조립
+    // 시스템 정보 객체 조립(오브젝트에 컴포넌트추가, 월드에 추가)
     GameObject* sysInfo = new GameObject("SystemManager");
     sysInfo->AddComponent(new InfoDisplay());
     gLoop.gameWorld.push_back(sysInfo);
@@ -361,6 +338,8 @@ int main()
 
     //게임루프 실행
     gLoop.Run();
+
+    //메모리 해제는 필수적으로 하기
 
     return 0;
 }

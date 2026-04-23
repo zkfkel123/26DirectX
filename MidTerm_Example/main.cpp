@@ -17,11 +17,11 @@ public:
     bool isStarted = false;
 
     // 1번문제
-    virtual void Start();
-    virtual void Update(float dt);
-    virtual void Input();
-    virtual void Render();
-    virtual ~Component();
+    virtual void Start() = 0;
+    virtual void Update(float dt) {}
+    virtual void Input() {}
+    virtual void Render() {}
+    virtual ~Component() {}
 };
 
 class GameObject {
@@ -36,7 +36,10 @@ public:
 
     ~GameObject() 
     {
-        //4번문제 버그발생지점
+        for (int i = 0; i < (int)components.size(); i++) {
+            delete components[i];
+        }
+        components.clear();
     }
 
     void AddComponent(Component* pComp)
@@ -94,6 +97,7 @@ public:
     void Initialize()
     {
         isRunning = true;
+        isRunning = true;
         gameWorld.clear();
         prevTime = std::chrono::high_resolution_clock::now();
         deltaTime = 0.0f;
@@ -101,8 +105,9 @@ public:
 
     void Run()
     {
-        while (!isRunning) 
+        while (isRunning) 
         {
+            currentTime = std::chrono::high_resolution_clock::now();
             std::chrono::duration<float> elapsed = currentTime - prevTime;
             deltaTime = elapsed.count();
             prevTime = currentTime;
