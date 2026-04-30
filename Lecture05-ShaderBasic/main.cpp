@@ -294,7 +294,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
         // [1. 입력 데이터 구조체]
         // CPU(C++ 코드)에서 보낸 정점 데이터가 처음으로 도착하는 입구임.
         // C++의 Vertex 구조체와 데이터 순서, 형식이 반드시 일치해야 함.
-//호모지니어스 좌표계, 유니티-> UI에서 사용됨
+        //호모지니어스 좌표계, 유니티-> UI에서 사용됨
 
         cbuffer TransformBuffer : register(b0)
     {
@@ -417,6 +417,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
             float clearColor[] = { 0.1f, 0.2f, 0.3f, 1.0f };
             g_pImmediateContext->ClearRenderTargetView(g_pRenderTargetView, clearColor);
 
+            /*IA(vertexbuffer->setinput->Topology)-> VS(shader-CBuffer) -> RS(viewport) -> PS -> OM(rendertarget) -> Draw*/
             // 중요: 뷰포트는 매 프레임 바뀐 g_Config 기준으로 설정
             D3D11_VIEWPORT vp = { 0.0f, 0.0f, (float)g_Config.Width, (float)g_Config.Height, 0.0f, 1.0f };
             g_pImmediateContext->RSSetViewports(1, &vp);
@@ -435,10 +436,19 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 
             static float rotationAngle = 0.0f;
             rotationAngle += 0.005f; // 회전 속도
-            XMMATRIX matRotate = XMMatrixRotationZ(rotationAngle);
+            //시계반대로 돌리고싶으면 rotationAngle에 -붙이기
+            // 행렬안쓰고, 쉐이더에서 계산의 경우 sin 부호를 바꾸기
+            /*시계 반대: x' = x*c - y*s, y' = x*s + y*c
+            시계 방향: x' = x*c + y*s, y' = -x*s + y*c
+            문제가 시계방향으로 초당 90도 회전이면 XMMatrixRotationZ(-XMConvertToRadians(90.0f * dt))*/
+            XMMATRIX matRotate = XMMatrixRotationZ(-rotationAngle);
 
             // 2. 색상 농도 계산 (0.0 ~ 1.0 사이로 변환)
             // sin 함수를 사용하여 0.0(검정) -> 1.0(흰색) -> 0.0(검정) 반복
+
+            /*// [문제] 여기에 코드를 추가해서 색상이 깜빡이게 만들어봐!
+            // 힌트: sin 함수는 -1 ~ 1 사이를 반복해. 이걸 0 ~ 1 사이로 변환해서 곱해봐.
+             float brightness = ___________________________; 답: float brightness = (sin(g_Time) * 0.5f) + 0.5f; */
             float colorFactor = (sinf(rotationAngle) + 1.0f) * 0.5f;
 
             ConstantBuffer cb;
@@ -457,6 +467,8 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 
             g_pImmediateContext->Draw(3, 0);
             g_pSwapChain->Present(g_Config.VSync, 0); // V-Sync 활성화
+
+       
         }
     }
 

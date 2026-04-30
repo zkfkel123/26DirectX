@@ -72,18 +72,19 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 }
 
 /*
- * [WinMain - 프로그램의 심장부]
+ * [WinMain - 프로그램의 심장부] 시작점, 윈도우 실행시 제일 먼저 호출
  */
 // hinstance - 윈도우 프로세스에 대한 인스턴스, prev - 이전에 접근
 int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow)
 {
+    // (A) 윈도우 클래스 등록 : '설계도'를 OS에 등록
     WNDCLASSEXW wcex = { sizeof(WNDCLASSEX) };
     wcex.style = CS_HREDRAW | CS_VREDRAW;
-    wcex.lpfnWndProc = WndProc;
+    wcex.lpfnWndProc = WndProc; // 위에서 정으히ㅏㄴ 메시지 처리 함수를 연결 (핵심!)
     wcex.hInstance = hInstance;
     wcex.hCursor = LoadCursor(NULL, IDC_ARROW);
     wcex.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
-    wcex.lpszClassName = L"MyLectureClass";
+    wcex.lpszClassName = L"MyLectureClass"; // 설계도 고유이름
 
     RegisterClassExW(&wcex);
     // (B) 윈도우 생성: 설계도를 바탕으로 실제 '객체(창)'를 메모리에 만듦.
@@ -108,7 +109,7 @@ int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLi
      * 실시간 게임 루프를 만들 때는 나중에 PeekMessage로 교체하게 됨.
      */
     MSG msg;
-    while (GetMessage(&msg, NULL, 0, 0)) //<-> PeekMsg
+    while (GetMessage(&msg, NULL, 0, 0)) //<-> PeekMsg, 현재 GetM은 이벤트가 없을 경우 멈춰있음
     {
         TranslateMessage(&msg);
         DispatchMessage(&msg);

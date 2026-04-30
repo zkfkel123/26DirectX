@@ -4,6 +4,15 @@
  * 2. WndProc: OS가 보낸 우편물(메시지)을 확인하는 곳
  * 3. GameLoop: 쉬지 않고 Update와 Render를 반복하는 엔진의 심장
  * 4. Release: 빌려온 GPU 메모리를 반드시 반납하는 습관 (메모리 누수 방지)
+ * 
+ * 삼각형 그리는 순서:
+ * 1. 화면청소 : clearRenderTargetView
+ * 2. 도화지 설정 : OmsetRenderTargets "여기에 그릴게"
+ * 3. 이름표 확인 : IAsetInputlayout "이 데이턴 좌표고, 얘는 색상이야"라고 알려줌
+ * 4. 삼각형 데이터 전달: IASetVertexBuffer로 점(vertex) 정보가 담긴 바구니 건네기
+ * 5. 셰이더 장착 : VSSetShader(위치계산), PSSetShader(색칠)세팅
+ * 6. 진짜 그리기 : Draw
+ * 7. 화면 보여주기 : Present(1,0)로 완성된 그림 모니터로 보내기
  */
 
 #include <windows.h>

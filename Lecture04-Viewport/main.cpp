@@ -187,7 +187,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
             D3D11_VIEWPORT vp;
             vp.TopLeftX = 0;                                //뷰포트 시작 X 좌표
             vp.TopLeftY = 0;                                // 뷰포트 시작 Y 좌표
-            vp.Width = (float)g_Config.Width;               // 뷰포트 가로 폭
+            vp.Width = (float)g_Config.Width;               // 뷰포트 가로 폭 (멀티뷰 사용시 여기 값 줄이기 ex /2)
             vp.Height = (float)g_Config.Height;             // 뷰포트 세로 폭
             vp.MinDepth = 0.0f;                             // 깊이 버퍼의 최소값 (0.0 ~ 1.0)
             vp.MaxDepth = 1.0f;                             // 깊이 버퍼의 최대값
