@@ -1,4 +1,764 @@
-int main()
+/*
+================================================================================
+ [Engine Architecture]
+ 1. WindowContext: Win32 창 생성 및 메시지 루프 관리
+ 2. GraphicsContext: DX11 디바이스, 스왑체인, 셰이더 컴파일 및 영상 설정 관리
+ 3. DeltaTime: 고해상도 타이머를 이용한 시간 계산
+ 4. GameObject & Component: 객체 지향적 기능 확장 구조
+ 5. GameLoop: 전체 흐름(Input-Update-Render) 제어
+================================================================================
+*/
+#include <iostream>
+#include <windows.h>
+#include <d3d11.h>
+#include <d3dcompiler.h>
+#include <directxmath.h>
+#include <vector>
+#include <chrono>
+#include <string>
+#include <random>
+
+#pragma comment(linker, "/entry:WinMainCRTStartup /subsystem:console")
+#pragma comment(lib, "d3d11.lib")
+#pragma comment(lib, "dxgi.lib")
+#pragma comment(lib, "d3dcompiler.lib")
+
+using namespace DirectX;
+class GraphicsContext;
+
+class GraphicsContext {
+public:
+    ID3D11Device* Device = nullptr;
+    ID3D11DeviceContext* ImmediateContext = nullptr;
+    IDXGISwapChain* SwapChain = nullptr;
+    ID3D11RenderTargetView* RTV = nullptr;
+    bool IsFullscreen = false;
+    int VSync = 1;
+
+    bool InitDX(HWND hWnd, int w, int h) {
+        DXGI_SWAP_CHAIN_DESC sd = {};
+        sd.BufferCount = 1;
+        sd.BufferDesc.Width = w; sd.BufferDesc.Height = h;
+        sd.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+        sd.OutputWindow = hWnd; sd.SampleDesc.Count = 1; sd.Windowed = TRUE;
+
+        HRESULT hr = D3D11CreateDeviceAndSwapChain(NULL, D3D_DRIVER_TYPE_HARDWARE, NULL, 0, NULL, 0,
+            D3D11_SDK_VERSION, &sd, &SwapChain, &Device, NULL, &ImmediateContext);
+
+        return SUCCEEDED(hr) && CreateRTV(w, h);
+    }
+
+    bool CreateRTV(int w, int h) {
+        if (RTV) RTV->Release();
+        ID3D11Texture2D* pBB;
+        SwapChain->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&pBB);
+        Device->CreateRenderTargetView(pBB, NULL, &RTV);
+        pBB->Release();
+        return true;
+    }
+    void SetFullscreen(bool goFull) {
+        IsFullscreen = goFull;
+        if (SwapChain) SwapChain->SetFullscreenState(goFull, NULL);
+    }
+
+    void Resize(int w, int h) {
+        ImmediateContext->OMSetRenderTargets(0, 0, 0);
+        if (RTV) RTV->Release(); RTV = nullptr;
+        SwapChain->ResizeBuffers(0, w, h, DXGI_FORMAT_UNKNOWN, 0);
+        CreateRTV(w, h);
+    }
+
+    ID3DBlob* CompileShader(const std::string& src, const std::string& entry, const std::string& profile) {
+        ID3DBlob* blob = nullptr;
+        D3DCompile(src.c_str(), src.length(), NULL, NULL, NULL, entry.c_str(), profile.c_str(), 0, 0, &blob, NULL);
+        return blob;
+    }
+
+    ~GraphicsContext() {
+        if (RTV) RTV->Release();
+        if (SwapChain) SwapChain->Release();
+        if (ImmediateContext) ImmediateContext->Release();
+        if (Device) Device->Release();
+    }
+};
+
+// 어디서든 "VideoSystem::GetInstance()->GetGfx()"만 외치면 GraphicsContext에 접근 가능!
+class VideoSystem {
+private:
+    static VideoSystem* m_pInstance;
+    GraphicsContext* m_pGfx; // 싱글턴이 DX 리소스를 직접 관리함
+
+    VideoSystem() : m_pGfx(nullptr) {
+        std::cout << "VideoSystem: 시스템 객체가 생성됨.\n";
+    }
+
+    // 복사 방지 (매니저는 오직 한 명이어야 하니까!)
+    VideoSystem(const VideoSystem&) = delete;
+    VideoSystem& operator=(const VideoSystem&) = delete;
+
+public:
+    static VideoSystem* GetInstance() {
+        if (m_pInstance == nullptr) m_pInstance = new VideoSystem();
+        return m_pInstance;
+    }
+
+    void SetGfx(GraphicsContext* gfx) { m_pGfx = gfx; }
+    GraphicsContext* GetGfx() const { return m_pGfx; }
+
+    // 편의를 위해 Context만 바로 가져오는 함수 추가
+    ID3D11DeviceContext* GetContext() const {
+        return m_pGfx ? m_pGfx->ImmediateContext : nullptr;
+    }
+
+    static void Release() {
+        if (m_pInstance) {
+            delete m_pInstance;
+            m_pInstance = nullptr;
+            std::cout << "VideoSystem: 시스템 객체가 해제됨.\n";
+        }
+    }
+};
+
+// static 멤버 변수 초기화
+VideoSystem* VideoSystem::m_pInstance = nullptr;
+
+
+
+// --- [사용 예시] ---
+
+// 어느 깊은 곳에 있는 함수라고 가정함
+void DrawSomething() {
+    // 인자로 넘겨받지 않아도 싱글턴을 통해 바로 컨텍스트를 가져옴
+    ID3D11DeviceContext* pCtx = VideoSystem::GetInstance()->GetContext();
+
+    if (pCtx) {
+        std::cout << "함수: 싱글턴을 통해 VideoContext에 접근하여 그리기 명령을 내림.\n";
+    }
+}
+
+struct Vertex
 {
-	return 0;
+    XMFLOAT3 pos; XMFLOAT4 col;
+};
+struct ConstantBuffer
+{
+    XMMATRIX matWorld;
+};
+
+
+class DeltaTime
+{
+    std::chrono::high_resolution_clock::time_point prevTime;
+public:
+    DeltaTime()
+    {
+        prevTime = std::chrono::high_resolution_clock::now();
+    }
+
+    float GetDelta()
+    {
+        std::chrono::steady_clock::time_point currTime = std::chrono::high_resolution_clock::now();
+        float dt = std::chrono::duration<float>(currTime - prevTime).count();
+        prevTime = currTime;
+        return dt;
+    }
+};
+
+
+class WindowContext {
+public:
+    HWND hWnd;
+    int Width, Height;
+    LPCWSTR windowName;
+
+    WindowContext(LPCWSTR winName = L"DX11 Component Engine")
+        : windowName(winName), hWnd(nullptr), Width(800), Height(600) {
+    }
+
+    ~WindowContext() {
+        UnregisterClass(L"DX11Engine", GetModuleHandle(NULL));
+    }
+
+    bool Initialize(HINSTANCE hInst, int w, int h, LRESULT(CALLBACK* wndProc)(HWND, UINT, WPARAM, LPARAM)) {
+        Width = w; Height = h; // 입력받은 크기로 갱신!
+
+        WNDCLASSEX wc = { sizeof(WNDCLASSEX) };
+        wc.style = CS_HREDRAW | CS_VREDRAW;
+        wc.lpfnWndProc = wndProc;
+        wc.hInstance = hInst;
+        wc.hCursor = LoadCursor(NULL, IDC_ARROW);
+        wc.lpszClassName = L"DX11Engine";
+
+        if (!RegisterClassEx(&wc)) return false;
+
+        RECT rc = { 0, 0, w, h };
+        AdjustWindowRect(&rc, WS_OVERLAPPEDWINDOW, FALSE); // 실제 그림 그려질 영역 계산
+
+        hWnd = CreateWindow(L"DX11Engine", windowName, WS_OVERLAPPEDWINDOW,
+            CW_USEDEFAULT, CW_USEDEFAULT, rc.right - rc.left, rc.bottom - rc.top,
+            NULL, NULL, hInst, NULL);
+
+        if (!hWnd) return false;
+
+        ShowWindow(hWnd, SW_SHOW);
+        return true;
+    }
+};
+
+
+class GameObject;
+class Component
+{
+public:
+    GameObject* pOwner = nullptr;
+    bool isStarted = false;
+
+    virtual void Start() = 0;
+    virtual void Input() = 0;
+    virtual void Update(float dt) = 0;
+    virtual void Render() = 0;
+    virtual ~Component() {}
+};
+
+class GameObject
+{
+public:
+    XMFLOAT3 pos = { 0, 0, 0 };
+    XMFLOAT3 rot = { 0, 0, 0 };
+    XMFLOAT3 scale = { 1, 1, 1 };
+    std::vector<Component*> components;
+
+    GameObject(float x, float y, float z)
+    {
+        pos.x = x;
+        pos.y = y;
+        pos.z = z;
+    }
+    ~GameObject()
+    {
+        for (int i = 0; i < (int)components.size(); i++)
+            delete components[i];
+    }
+
+    void AddComponent(Component* c)
+    {
+        c->pOwner = this;
+        components.push_back(c);
+    }
+
+    void Input()
+    {
+        // 인덱스 기반 루프로 하위 컴포넌트의 Input 호출
+        int componentCount = (int)components.size();
+        for (int i = 0; i < componentCount; i++)
+        {
+            if (components[i] != nullptr)
+            {
+                components[i]->Input();
+            }
+        }
+    }
+
+    void Update(float dt)
+    {
+        for (int j = 0; j < (int)components.size(); j++)
+        {
+            if (components[j] != nullptr)
+            {
+                if (components[j]->isStarted == false)
+                {
+                    components[j]->Start();
+                    components[j]->isStarted = true;
+                }
+
+                components[j]->Update(dt);
+            }
+        }
+    }
+    void Render()
+    {
+        for (int i = 0; i < components.size(); i++)
+        {
+            if (components[i] != nullptr)
+            {
+                components[i]->Render();
+            }
+        }
+    }
+};
+
+
+struct Mesh
+{
+    ID3D11Buffer* vBuffer;
+    ID3D11InputLayout* pInputLayout;
+    ID3D11VertexShader* pVS;
+    ID3D11PixelShader* pPS;
+    UINT vertexCount;
+    XMFLOAT4 color;
+
+    Mesh()
+        : vBuffer(NULL), pInputLayout(NULL), pVS(NULL), pPS(NULL), vertexCount(0)
+    {
+        color = { 1, 1, 1, 1 };
+    }
+
+    ~Mesh()
+    {
+        if (vBuffer) vBuffer->Release();
+        if (pInputLayout) pInputLayout->Release();
+        if (pVS) pVS->Release();
+        if (pPS) pPS->Release();
+    }
+};
+
+
+class MeshRenderer : public Component
+{
+    Mesh* pMeshData = nullptr;
+    ID3D11Buffer* cBuffer = nullptr;
+
+public:
+    MeshRenderer(Mesh* mesh) : Component(), pMeshData(mesh)
+    {
+    }
+
+    ~MeshRenderer()
+    {
+        if (cBuffer) cBuffer->Release();
+        if (pMeshData) delete pMeshData;
+    }
+
+    // --- [변경 포인트 1: 인자 제거 및 싱글턴 활용] ---
+    void Start() override // GraphicsContext* gfx 배달통 반납!
+    {
+        // 전역 매니저에게 직접 Device를 요청한다!
+        auto gfx = VideoSystem::GetInstance()->GetGfx();
+        if (!gfx) return;
+
+        D3D11_BUFFER_DESC cbd = { 0 };
+        cbd.Usage = D3D11_USAGE_DEFAULT;
+        cbd.ByteWidth = sizeof(ConstantBuffer);
+        cbd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+
+        // gfx 배달 안 받아도 싱글턴에서 꺼낸 Device로 버퍼 생성 가능!
+        gfx->Device->CreateBuffer(&cbd, nullptr, &cBuffer);
+    }
+
+    // --- [변경 포인트 2: Render에서도 인자 제거!] ---
+    void Render() override // 여기도 인자 삭제!
+    {
+        if (pMeshData == nullptr || pMeshData->vBuffer == nullptr) return;
+
+        // 도화지와 붓(Context)이 필요할 때 매니저를 부른다!
+        auto gfx = VideoSystem::GetInstance()->GetGfx();
+        if (!gfx) return;
+
+        // 인자로 받은 gfx 대신 싱글턴에서 가져온 gfx를 사용
+        gfx->ImmediateContext->IASetInputLayout(pMeshData->pInputLayout);
+        gfx->ImmediateContext->VSSetShader(pMeshData->pVS, nullptr, 0);
+        gfx->ImmediateContext->PSSetShader(pMeshData->pPS, nullptr, 0);
+
+        // 월드 변환 행렬 계산 (이 부분은 동일)
+        float s = 1.0f / (pOwner->pos.z + 1.0f);
+        XMMATRIX world = XMMatrixScaling(s, s, s) * XMMatrixRotationZ(pOwner->rot.z) * XMMatrixTranslation(pOwner->pos.x, pOwner->pos.y, 0.0f);
+
+        ConstantBuffer cb;
+        cb.matWorld = XMMatrixTranspose(world);
+
+        // 데이터 업데이트 및 그리기 명령
+        gfx->ImmediateContext->UpdateSubresource(cBuffer, 0, nullptr, &cb, 0, 0);
+
+        UINT stride = sizeof(Vertex), offset = 0;
+        gfx->ImmediateContext->IASetVertexBuffers(0, 1, &pMeshData->vBuffer, &stride, &offset);
+        gfx->ImmediateContext->VSSetConstantBuffers(0, 1, &cBuffer);
+        gfx->ImmediateContext->Draw(pMeshData->vertexCount, 0);
+    }
+
+    void Input() override {}
+    void Update(float dt) override {}
+};
+
+
+class PlayerController : public Component
+{
+    // 입력 상태를 저장하기 위한 멤버 변수 (내부용)
+    XMFLOAT2 moveDir;  // x: 좌우, y: 상하
+    float    rotDir;   // 회전 방향
+    float    zoomDir;  // 확대/축소 방향
+
+public:
+    PlayerController() : Component()
+    {
+        moveDir = { 0, 0 };
+        rotDir = 0.0f;
+        zoomDir = 0.0f;
+    }
+
+    ~PlayerController()
+    {
+    }
+
+    void Start() override
+    {
+    }
+
+    // [Step 1] 입력 감지 및 상태 저장
+    void Input() override
+    {
+        // 매 프레임 입력 상태 초기화
+        moveDir = { 0, 0 };
+        rotDir = 0.0f;
+        zoomDir = 0.0f;
+
+        // 방향키 입력 (이동)
+        if (GetAsyncKeyState(VK_UP) & 0x8000)    moveDir.y += 1.0f;
+        if (GetAsyncKeyState(VK_DOWN) & 0x8000)  moveDir.y -= 1.0f;
+        if (GetAsyncKeyState(VK_LEFT) & 0x8000)  moveDir.x -= 1.0f;
+        if (GetAsyncKeyState(VK_RIGHT) & 0x8000) moveDir.x += 1.0f;
+
+        // AD 키 입력 (회전)
+        if (GetAsyncKeyState('A') & 0x8000) rotDir += 1.0f;
+        if (GetAsyncKeyState('D') & 0x8000) rotDir -= 1.0f;
+
+        // WS 키 입력 (줌)
+        if (GetAsyncKeyState('W') & 0x8000) zoomDir -= 1.0f;
+        if (GetAsyncKeyState('S') & 0x8000) zoomDir += 1.0f;
+    }
+
+    // [Step 2] 저장된 상태를 바탕으로 데이터 갱신
+    void Update(float dt) override
+    {
+        // 1. 속도 정의 (사이즈 비례 속도 적용 가능)
+        float speedFactor = pOwner->scale.x;
+        float moveSpeed = 2.0f * speedFactor;
+        float rotateSpeed = 3.0f * speedFactor;
+        float zoomSpeed = 5.0f * speedFactor;
+
+        // 2. 위치 업데이트
+        pOwner->pos.x += moveDir.x * moveSpeed * dt;
+        pOwner->pos.y += moveDir.y * moveSpeed * dt;
+
+        // 3. 회전 업데이트
+        pOwner->rot.z += rotDir * rotateSpeed * dt;
+
+        // 4. 줌(Z축) 업데이트 및 제한
+        pOwner->pos.z += zoomDir * zoomSpeed * dt;
+
+        if (pOwner->pos.z < -0.9f)
+        {
+            pOwner->pos.z = -0.9f;
+        }
+    }
+
+    void Render() override
+    {
+    }
+};
+
+class GameLoop
+{
+public:
+    WindowContext win;
+    GraphicsContext gfx;
+    DeltaTime timer;
+    std::vector<GameObject*> world;
+    bool isRunning = true;
+
+    ID3D11VertexShader* pDefaultVS = nullptr;
+    ID3D11PixelShader* pDefaultPS = nullptr;
+    ID3D11InputLayout* pDefaultLayout = nullptr;
+
+    GameLoop() : isRunning(true)
+    {
+        world.clear();
+        printf("[Engine] GameLoop Created.\n");
+    }
+
+    ~GameLoop()
+    {
+        for (int i = 0; i < (int)world.size(); i++)
+        {
+            if (world[i])
+            {
+                delete world[i];
+                world[i] = nullptr;
+            }
+        }
+        world.clear();
+
+        if (pDefaultLayout) pDefaultLayout->Release();
+        if (pDefaultVS) pDefaultVS->Release();
+        if (pDefaultPS) pDefaultPS->Release();
+
+        printf("[Engine] GameLoop Destroyed. All resources released.\n");
+    }
+
+    // --- [변경 포인트 1: 싱글턴 등록의 순간!] ---
+    void Initialize(HINSTANCE hInst, LRESULT(CALLBACK* wndProc)(HWND, UINT, WPARAM, LPARAM))
+    {
+        // 1. 윈도우와 DX를 먼저 초기화해서 물건을 만듭니다.
+        win.Initialize(hInst, 800, 600, wndProc);
+        gfx.InitDX(win.hWnd, 800, 600);
+
+        // 2. ★매우 중요★ 만들어진 gfx 주소를 싱글턴 매니저에 등록합니다!
+        // 이제부터 전 세계 어디서든 이 gfx를 꺼내 쓸 수 있게 됩니다.
+        VideoSystem::GetInstance()->SetGfx(&gfx);
+    }
+
+    void Input()
+    {
+        if (GetAsyncKeyState(VK_ESCAPE) & 0x8000)
+            isRunning = false;
+
+        if (GetAsyncKeyState('F') & 0x0001)
+            gfx.SetFullscreen(!gfx.IsFullscreen);
+
+        if (GetAsyncKeyState('C') & 0x0001)
+        {
+            win.Width = 600;
+            win.Height = 600;
+
+            RECT rc = { 0, 0, win.Width, win.Height };
+            AdjustWindowRect(&rc, WS_OVERLAPPEDWINDOW, FALSE);
+
+            SetWindowPos(win.hWnd, NULL, 0, 0, rc.right - rc.left, rc.bottom - rc.top, SWP_NOMOVE | SWP_NOZORDER);
+
+            gfx.Resize(win.Width, win.Height);
+        }
+
+        // 월드 내 모든 오브젝트에 입력 전파 (인자 없음)
+        for (int i = 0; i < (int)world.size(); i++)
+        {
+            if (world[i] != nullptr)
+            {
+                world[i]->Input();
+            }
+        }
+    }
+
+    // --- [변경 포인트 2: Update에서 gfx 인자 배달 중단!] ---
+    void Update()
+    {
+        float dt = timer.GetDelta(); // 시간은 계산해서 줍니다.
+
+        for (int i = 0; i < (int)world.size(); i++)
+        {
+            if (world[i] != nullptr)
+            {
+                // GraphicsContext를 인자로 안 줘도 됩니다! 
+                // GameObject 내부에서 싱글턴을 통해 해결하니까요.
+                world[i]->Update(dt);
+            }
+        }
+    }
+
+    // --- [변경 포인트 3: Render에서 gfx 인자 배달 중단!] ---
+    void Render()
+    {
+        // 렌더링 시작 전 화면 청소는 본부에서 직접 합니다.
+        float col[] = { 0.1f, 0.2f, 0.3f, 1.0f };
+        gfx.ImmediateContext->ClearRenderTargetView(gfx.RTV, col);
+
+            D3D11_VIEWPORT vp = { 0, 0, (float)win.Width, (float)win.Height, 0, 1 };
+        gfx.ImmediateContext->RSSetViewports(1, &vp);
+            gfx.ImmediateContext->OMSetRenderTargets(1, &gfx.RTV, NULL);
+
+        if (pDefaultLayout)
+        {
+            gfx.ImmediateContext->IASetInputLayout(pDefaultLayout);
+        }
+        gfx.ImmediateContext->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+
+        // 월드 내 모든 오브젝트 그리기 명령 (인자 없음)
+        for (int i = 0; i < (int)world.size(); i++)
+        {
+            if (world[i] != nullptr)
+            {
+                // 인자로 gfx를 넘기지 않아도, 
+                // 각 컴포넌트가 VideoSystem에서 도화지를 꺼내 씁니다.
+                world[i]->Render();
+            }
+        }
+
+        gfx.SwapChain->Present(gfx.VSync, 0);
+    }
+
+    void Run()
+    {
+        MSG msg = {};
+        while (msg.message != WM_QUIT && isRunning)
+        {
+            if (PeekMessage(&msg, 0, 0, 0, PM_REMOVE))
+            {
+                TranslateMessage(&msg); DispatchMessage(&msg);
+            }
+            else
+            {
+                Input();
+                Update();
+                Render();
+            }
+        }
+    }
+};
+
+LRESULT CALLBACK GlobalWndProc(HWND h, UINT m, WPARAM w, LPARAM l)
+{
+    if (m == WM_DESTROY) PostQuitMessage(0);
+    return DefWindowProc(h, m, w, l);
+}
+
+int WINAPI WinMain(HINSTANCE hI, HINSTANCE, LPSTR, int nS)
+{
+    GameLoop gEngine;
+    gEngine.Initialize(hI, GlobalWndProc);
+
+    std::string triShader = R"(
+        cbuffer cb0 : register(b0) { matrix matWorld; };
+        struct VS_IN { float3 pos : POSITION; float4 col : COLOR; };
+        struct PS_IN { float4 pos : SV_POSITION; float4 col : COLOR; };
+        PS_IN VS(VS_IN input) {
+            PS_IN output;
+            output.pos = mul(float4(input.pos, 1.0f), matWorld);
+            output.col = input.col;
+            return output;
+        }
+        float4 PS(PS_IN input) : SV_Target { return input.col; }
+    )";;
+    ID3DBlob* vsBlob = gEngine.gfx.CompileShader(triShader, "VS", "vs_5_0");
+    ID3DBlob* psBlob = gEngine.gfx.CompileShader(triShader, "PS", "ps_5_0");
+
+
+    // ====================================================
+    //  황금별 (Player)
+    // ====================================================
+    Mesh* goldMesh = new Mesh();
+    goldMesh->color = { 1.0f, 0.85f, 0.0f, 1.0f }; // 황금색
+    goldMesh->vertexCount = 30;
+
+    float outerR = 0.5f; float innerR = 0.2f;
+    XMFLOAT3 p[10];
+    for (int i = 0; i < 10; ++i)
+    {
+        float r;
+
+        if (i % 2 == 0)
+        {
+            r = outerR; // 바깥쪽 반지름(outerR)을 대입
+        }
+        else
+        {
+            r = innerR; // 안쪽 반지름(innerR)을 대입
+        }
+        float angle = XM_PIDIV2 - (i * XM_2PI / 10.0f);
+        p[i] = { cosf(angle) * r, sinf(angle) * r, 0.0f };
+    }
+
+    //정석대로 그리기
+    std::vector<Vertex> vGold;
+    for (int i = 0; i < 10; i++)
+    {
+        vGold.push_back({ {0,0,0}, goldMesh->color });
+        vGold.push_back({ p[i], goldMesh->color });
+        vGold.push_back({ p[(i + 1) % 10], goldMesh->color });
+    }
+
+    // 리소스 생성 (황금별용)
+    gEngine.gfx.Device->CreateVertexShader(vsBlob->GetBufferPointer(), vsBlob->GetBufferSize(), NULL, &goldMesh->pVS);
+    gEngine.gfx.Device->CreatePixelShader(psBlob->GetBufferPointer(), psBlob->GetBufferSize(), NULL, &goldMesh->pPS);
+
+    D3D11_BUFFER_DESC bd = { 0 };
+    bd.Usage = D3D11_USAGE_DEFAULT;
+    bd.ByteWidth = sizeof(Vertex) * (UINT)vGold.size();
+    bd.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+    D3D11_SUBRESOURCE_DATA sd = { vGold.data() };
+    gEngine.gfx.Device->CreateBuffer(&bd, &sd, &goldMesh->vBuffer);
+
+    D3D11_INPUT_ELEMENT_DESC ied[] = {
+        { "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0 },
+        { "COLOR", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 12, D3D11_INPUT_PER_VERTEX_DATA, 0 }
+    };
+    gEngine.gfx.Device->CreateInputLayout(ied, 2, vsBlob->GetBufferPointer(), vsBlob->GetBufferSize(), &goldMesh->pInputLayout);
+
+
+    // 황금별 객체 등록 (PlayerController 포함)
+    GameObject* gStar = new GameObject(0, 0, 0);
+    gStar->scale = { 0.5f, 0.5f, 1.0f };
+
+    // 기존 PlayerController 대신 StarController 사용
+    gStar->AddComponent(new MeshRenderer(goldMesh));
+    gStar->AddComponent(new PlayerController());
+
+    gEngine.world.push_back(gStar);
+
+    // ====================================================
+    // 추가되는 랜덤 별 n개 (Background Stars)
+    // ====================================================
+    std::random_device rd;
+    std::mt19937 gen(rd());
+    std::uniform_real_distribution<float> disPos(-1.2f, 1.2f);
+    std::uniform_real_distribution<float> disCol(0.3f, 0.9f);
+    std::uniform_real_distribution<float> disScale(0.05f, 0.4f); // 최대 0.5 (화면 1/4)
+
+    int n = 20; // 추가할 별 개수
+    for (int k = 0; k < n; k++)
+    {
+        Mesh* randMesh = new Mesh();
+        randMesh->color = { disCol(gen), disCol(gen), disCol(gen), 1.0f };
+        randMesh->vertexCount = 30;
+
+        std::vector<Vertex> vRand;
+        for (int i = 0; i < 10; i++) {
+            vRand.push_back({ {0,0,0}, randMesh->color });
+            vRand.push_back({ p[i], randMesh->color });
+            vRand.push_back({ p[(i + 1) % 10], randMesh->color });
+        }
+
+        // 리소스 생성 (각 별마다 고유 색상 버퍼 생성)
+        gEngine.gfx.Device->CreateVertexShader(vsBlob->GetBufferPointer(), vsBlob->GetBufferSize(), NULL, &randMesh->pVS);
+        gEngine.gfx.Device->CreatePixelShader(psBlob->GetBufferPointer(), psBlob->GetBufferSize(), NULL, &randMesh->pPS);
+
+        gEngine.gfx.Device->CreateInputLayout(ied, 2, vsBlob->GetBufferPointer(), vsBlob->GetBufferSize(), &randMesh->pInputLayout);
+
+        bd.ByteWidth = sizeof(Vertex) * (UINT)vRand.size();
+        sd.pSysMem = vRand.data();
+        gEngine.gfx.Device->CreateBuffer(&bd, &sd, &randMesh->vBuffer);
+
+        GameObject* bgStar = new GameObject(disPos(gen), disPos(gen), 0);
+        float s = disScale(gen);
+        bgStar->scale = { s, s, 1.0f };
+
+        // 1. 렌더러 추가
+        bgStar->AddComponent(new MeshRenderer(randMesh));
+
+        // [핵심 추가] 모든 랜덤 별에게도 컨트롤러를 달아줍니다!
+        // 이제 이 별들도 키보드 입력에 반응하며, 각자의 s 값에 따라 속도가 결정됩니다.
+        bgStar->AddComponent(new PlayerController());
+
+        gEngine.world.push_back(bgStar);
+    }
+
+    vsBlob->Release(); psBlob->Release();
+
+
+    gEngine.Run();
+
+    return 0;
+}
+
+int main() {
+    // 1. 초기화 (이미 WinMain에서 gEngine이 다 함. 여기는 단순 테스트용)
+    VideoSystem* vs = VideoSystem::GetInstance();
+
+    GraphicsContext testGfx;
+    vs->SetGfx(&testGfx);
+
+    // 2. 로직 수행
+    DrawSomething(); 
+
+    // 3. 종료 (중복된 Release 코드 삭제)
+    VideoSystem::Release();
+    return 0;
 }
